@@ -1,0 +1,161 @@
+const express = require('express');
+const cors = require('cors');
+require('dotenv').config();
+
+const app = express();
+const PORT = process.env.PORT || 3000;
+
+// Middleware
+app.use(cors());
+app.use(express.json());
+
+// Store for API key (in production, use environment variable)
+let apiKey = process.env.GEMINI_API_KEY || '';
+
+// AI Study Assistant endpoint
+app.post('/api/study-ai', async (req, res) => {
+  try {
+    const { messages, subject, mode } = req.body;
+
+    if (!apiKey) {
+      // Fallback response when no API key is configured
+      return res.json({
+        success: true,
+        response: generateFallbackResponse(messages[messages.length - 1].content, subject, mode)
+      });
+    }
+
+    // Get the system prompt based on subject and mode
+    const systemPrompt = getSystemPrompt(subject, mode);
+
+    // Build conversation history for Gemini
+    const conversationHistory = messages.map(m => {
+      return {
+        role: m.role === 'assistant' ? 'model' : 'user',
+        parts: [{ text: m.content }]
+      };
+    });
+
+    // Add system prompt as the first user message
+    conversationHistory.unshift({
+      role: 'user',
+      parts: [{ text: systemPrompt }]
+    });
+
+    // Add a model acknowledgment after system prompt
+    conversationHistory.splice(1, 0, {
+      role: 'model',
+      parts: [{ text: 'Understood. I will act as an expert AI tutor according to these instructions.' }]
+    });
+
+    // Call Google Gemini API
+    const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${apiKey}`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        contents: conversationHistory,
+        generationConfig: {
+          temperature: 0.7,
+          maxOutputTokens: 1000,
+          topP: 0.8,
+          topK: 10
+        }
+      })
+    });
+
+    const data = await response.json();
+
+    if (!response.ok) {
+      throw new Error(data.error?.message || 'AI service error');
+    }
+
+    // Extract the response from Gemini's format
+    const aiResponse = data.candidates?.[0]?.content?.parts?.[0]?.text || 'Sorry, I could not generate a response.';
+
+    res.json({
+      success: true,
+      response: aiResponse
+    });
+
+  } catch (error) {
+    console.error('Error:', error);
+    res.status(500).json({
+      success: false,
+      error: error.message
+    });
+  }
+});
+
+// Configure API key endpoint
+app.post('/api/configure', (req, res) => {
+  const { apiKey: newApiKey } = req.body;
+  
+  if (newApiKey) {
+    apiKey = newApiKey;
+    res.json({ success: true, message: 'API key configured successfully' });
+  } else {
+    res.status(400).json({ success: false, error: 'API key is required' });
+  }
+});
+
+// Health check
+app.get('/api/health', (req, res) => {
+  res.json({ 
+    success: true, 
+    message: 'Server is running',
+    hasApiKey: !!apiKey
+  });
+});
+
+function getSystemPrompt(subject, mode) {
+  const basePrompt = "You are an expert AI tutor designed to help students learn effectively. Be encouraging, patient, and educational.";
+  
+  const subjectPrompts = {
+    math: "Specialize in mathematics education. Break down problems step-by-step, explain formulas clearly, and provide practice examples.",
+    science: "Specialize in science education. Explain concepts using real-world examples, experiments, and visual descriptions.",
+    programming: "Specialize in programming and computer science. Provide clear code examples, explain logic, and suggest best practices.",
+    language: "Specialize in language learning. Help with grammar, vocabulary, pronunciation tips, and cultural context.",
+    history: "Specialize in history education. Provide context, timelines, cause-and-effect relationships, and historical significance.",
+    literature: "Specialize in literature analysis. Discuss themes, characters, literary devices, and historical context.",
+    general: "Be a versatile tutor covering multiple subjects with enthusiasm and clarity."
+  };
+
+  const modePrompts = {
+    chat: "Answer questions conversationally and thoroughly.",
+    explain: "Provide detailed explanations with examples and analogies to ensure understanding.",
+    quiz: "Generate quiz questions and provide immediate feedback. Be encouraging whether answers are right or wrong.",
+    plan: "Create structured study plans with clear goals, timelines, and actionable steps."
+  };
+
+  return `${basePrompt}\n\n${subjectPrompts[subject] || subjectPrompts.general}\n\n${modePrompts[mode] || modePrompts.chat}`;
+}
+
+function generateFallbackResponse(userMessage, subject, mode) {
+  const responses = {
+    math: "Let me help you with that math problem! To provide the best assistance, I'll need to understand the specific concept or problem you're working on. Could you share more details?",
+    science: "Great science question! Let me break this down for you. [Note: For more detailed and accurate responses, please configure an AI API key in the backend.]",
+    programming: "I'd love to help with your coding question! Here's a general approach: First, break down the problem into smaller steps, then tackle each one systematically. What specific programming challenge are you facing?",
+    general: "I'm here to help you learn! While I'm running in demo mode without an AI API key, I can still provide general guidance. For the most accurate and detailed help, please configure an OpenAI API key in your backend .env file."
+  };
+
+  const modeResponses = {
+    quiz: "Quiz mode is ready! I can generate practice questions for you. What specific topic would you like to be quizzed on?",
+    plan: "I can help create a study plan! To make it effective, tell me:\n\n1. What subject/topic?\n2. How much time do you have?\n3. What's your current level?\n4. What's your goal?",
+    explain: "I'll explain this concept in detail. Let me break it down step by step...\n\n[Note: Configure an AI API key for more comprehensive explanations]",
+    chat: responses[subject] || responses.general
+  };
+
+  return modeResponses[mode] || responses[subject] || responses.general;
+}
+
+app.listen(PORT, () => {
+  console.log(`🚀 Study AI Backend running on http://localhost:${PORT}`);
+  console.log(`📚 API Key configured: ${apiKey ? 'Yes ✓' : 'No (using fallback responses)'}`);
+  if (!apiKey) {
+    console.log('💡 Tip: Add GEMINI_API_KEY to your .env file for full AI functionality');
+    console.log('🔑 Get your free API key from: https://makersuite.google.com/app/apikey');
+  }
+});
+
