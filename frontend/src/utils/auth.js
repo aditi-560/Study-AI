@@ -7,7 +7,7 @@ export function setToken(token) {
   else localStorage.removeItem('token');
 }
 
-const API_BASE = import.meta.env?.VITE_API_URL || 'http://localhost:3000';
+export const API_BASE = import.meta.env?.VITE_API_URL || 'https://study-ai-4dci.onrender.com';
 
 export async function fetchWithAuth(url, options = {}) {
   const token = getToken();
