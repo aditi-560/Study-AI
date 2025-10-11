@@ -211,7 +211,7 @@ const StudyAI = () => {
       <aside className="w-80 bg-white/5 backdrop-blur-xl border-r border-white/10 p-6 flex flex-col gap-6 overflow-y-auto relative z-10 animate-[slideInLeft_0.5s_ease-out]">
         {/* Logo */}
         <div className="flex items-center gap-3 mb-4">
-          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-purple-500 to-pink-500 flex items-center justify-center text-2xl">
+          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-gray-300 to-white flex items-center justify-center text-2xl text-black">
             <HiOutlineSparkles />
           </div>
           <div>
@@ -234,16 +234,14 @@ const StudyAI = () => {
                 onClick={() => setSelectedSubject(subject.id)}
                 className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl transition-all duration-300 group ${
                   selectedSubject === subject.id
-                    ? `bg-gradient-to-r ${subject.color} shadow-lg shadow-purple-500/20`
+                    ? 'bg-gradient-to-r from-gray-200 to-white shadow-lg shadow-white/10 text-black'
                     : 'bg-white/5 hover:bg-white/10 border border-white/10 hover:border-white/20'
                 }`}
               >
                 <span className="text-2xl group-hover:scale-110 transition-transform duration-300">
                   <subject.Icon />
                 </span>
-                <span className={`font-semibold text-sm ${
-                  selectedSubject === subject.id ? 'text-white' : 'text-gray-300'
-                }`}>
+                <span className={`font-semibold text-sm ${selectedSubject === subject.id ? 'text-black' : 'text-gray-300'}`}>
                   {subject.name}
                 </span>
               </button>
@@ -263,7 +261,7 @@ const StudyAI = () => {
                 onClick={() => setStudyMode(mode.id)}
                 className={`flex flex-col items-center gap-2 p-3 rounded-xl transition-all duration-300 ${
                   studyMode === mode.id
-                    ? 'bg-white/20 border-2 border-purple-500 shadow-lg shadow-purple-500/20'
+                    ? 'bg-white/20 border-2 border-white/40 shadow-lg shadow-white/10'
                     : 'bg-white/5 hover:bg-white/10 border border-white/10'
                 }`}
               >
@@ -297,11 +295,11 @@ const StudyAI = () => {
         <header className="px-8 py-5 bg-white/5 backdrop-blur-xl border-b border-white/10">
           <div className="flex items-center justify-between">
             <div>
-              <h2 className="text-2xl font-bold bg-gradient-to-r from-white via-purple-200 to-pink-200 bg-clip-text text-transparent mb-2">
+              <h2 className="text-2xl font-bold bg-gradient-to-r from-white via-gray-300 to-white bg-clip-text text-transparent mb-2">
                 AI Study Assistant
               </h2>
               <div className="flex gap-3 flex-wrap">
-                <span className={`px-3 py-1 rounded-full text-xs font-semibold bg-gradient-to-r ${currentSubject?.color} flex items-center gap-1.5`}>
+                <span className={`px-3 py-1 rounded-full text-xs font-semibold bg-gradient-to-r from-gray-300 to-white text-black flex items-center gap-1.5`}>
                   <span>{currentSubject?.Icon ? <currentSubject.Icon /> : null}</span>
                   {currentSubject?.name}
                 </span>
@@ -336,7 +334,7 @@ const StudyAI = () => {
               <button
                 key={tool.id}
                 onClick={() => setInput(tool.prompt)}
-                className="group flex items-center gap-2 px-3 py-2 rounded-xl bg-white/5 border border-white/10 hover:bg-white/10 hover:border-purple-500/40 transition-all"
+                className="group flex items-center gap-2 px-3 py-2 rounded-xl bg-white/5 border border-white/10 hover:bg-white/10 hover:border-white/40 transition-all"
               >
                 <tool.Icon className="text-lg opacity-80 group-hover:opacity-100" />
                 <span className="text-xs text-gray-300 group-hover:text-white font-medium">{tool.name}</span>
@@ -376,8 +374,8 @@ const StudyAI = () => {
               {/* Avatar */}
               <div className={`flex-shrink-0 w-10 h-10 rounded-xl flex items-center justify-center text-xl ${
                 message.role === 'assistant'
-                  ? 'bg-gradient-to-br from-purple-500 to-pink-500'
-                  : 'bg-gradient-to-br from-blue-500 to-cyan-500'
+                  ? 'bg-gradient-to-br from-gray-300 to-white text-black'
+                  : 'bg-gradient-to-br from-gray-600 to-gray-400'
               }`}>
                 {message.role === 'assistant' ? <HiOutlineSparkles /> : <HiOutlineUser />}
               </div>
@@ -386,10 +384,10 @@ const StudyAI = () => {
               <div className={`flex-1 max-w-3xl ${message.role === 'user' ? 'items-end' : ''}`}>
                 <div className={`p-4 rounded-2xl backdrop-blur-sm ${
                   message.role === 'user'
-                    ? 'bg-gradient-to-br from-blue-500/20 to-cyan-500/20 border border-blue-500/30 ml-auto'
+                    ? 'bg-gradient-to-br from-gray-700/30 to-gray-500/30 border border-white/10 ml-auto'
                     : message.isError
                     ? 'bg-red-500/10 border border-red-500/30'
-                    : 'bg-white/5 border border-white/10'
+                      : 'bg-white/5 border border-white/10'
                 }`}>
                   <div className="text-sm text-gray-100 leading-relaxed whitespace-pre-wrap">
                     {message.content.split('\n').map((line, i) => (

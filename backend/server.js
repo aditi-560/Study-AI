@@ -5,14 +5,14 @@ require('dotenv').config();
 const app = express();
 const PORT = process.env.PORT || 3000;
 
-// Middleware
+
 app.use(cors());
 app.use(express.json());
 
-// Store for API key (in production, use environment variable)
+
 let apiKey = process.env.GEMINI_API_KEY || '';
 
-// RAG utils
+
 const { embedTextsGemini, cosineSimilarity } = require('./utils/embeddings');
 const { loadIndex, saveIndex } = require('./utils/store');
 
@@ -37,7 +37,7 @@ app.post('/api/study-ai', async (req, res) => {
       });
     }
 
-    // Get the system prompt based on subject and mode
+    
     const systemPrompt = getSystemPrompt(subject, mode);
 
     // Build conversation history for Gemini
@@ -48,19 +48,19 @@ app.post('/api/study-ai', async (req, res) => {
       };
     });
 
-    // Add system prompt as the first user message
+    
     conversationHistory.unshift({
       role: 'user',
       parts: [{ text: systemPrompt }]
     });
 
-    // Add a model acknowledgment after system prompt
+    
     conversationHistory.splice(1, 0, {
       role: 'model',
       parts: [{ text: 'Understood. I will act as an expert AI tutor according to these instructions.' }]
     });
 
-    // Call Google Gemini API
+    
     const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${apiKey}`, {
       method: 'POST',
       headers: {
@@ -100,7 +100,6 @@ app.post('/api/study-ai', async (req, res) => {
   }
 });
 
-// Configure API key endpoint
 app.post('/api/configure', (req, res) => {
   const { apiKey: newApiKey } = req.body;
   
@@ -112,7 +111,7 @@ app.post('/api/configure', (req, res) => {
   }
 });
 
-// Health check
+
 app.get('/api/health', (req, res) => {
   res.json({ 
     success: true, 
@@ -124,7 +123,7 @@ app.get('/api/health', (req, res) => {
 // RAG: index notes/documents
 app.post('/api/rag/index', async (req, res) => {
   try {
-    const { documents } = req.body; // [{id, title, text, source}]
+    const { documents } = req.body; 
     if (!Array.isArray(documents) || documents.length === 0) {
       return res.status(400).json({ success: false, error: 'documents required' });
     }
@@ -185,8 +184,9 @@ app.post('/api/study-ai-rag', async (req, res) => {
       .map(({ c }, i) => `#${i + 1} (${c.meta?.title || 'Note'}):\n${c.text}`)
       .join('\n\n');
 
+    const modeGuides = getModeGuidelines(mode);
     const system = `You are a helpful study tutor. Use ONLY the provided context to answer.
-If the answer is not in the context, say you don't know. Cite chunk numbers like [#3]. Subject: ${subject}. Mode: ${mode}.`;
+If the answer is not in the context, say you don't know. Cite chunk numbers like [#3]. Subject: ${subject}.\n\n${modeGuides}`;
 
     const contents = [
       { role: 'user', parts: [{ text: system }] },
@@ -210,6 +210,33 @@ If the answer is not in the context, say you don't know. Cite chunk numbers like
   }
 });
 
+function getModeGuidelines(mode) {
+  const guides = {
+    chat: `Mode: Chat
+Respond conversationally and directly to the question. Keep the focus on answering the user's prompt. Do NOT generate quizzes or plans in this mode. If information is missing, ask 1-2 clarifying questions before answering. Keep responses concise but complete.`,
+    explain: `Mode: Explain
+Always structure your response as:
+1) Overview (2-3 sentences)
+2) Step-by-step explanation
+3) Worked example
+4) Common mistakes
+5) Quick recap (bullet points)
+Prefer plain language, short paragraphs, and clear math/code formatting.`,
+    quiz: `Mode: Quiz
+Generate a short quiz tailored to the user's topic and level. Default to 5 questions unless the user asked for a number. Prefer multiple-choice when possible (A–D). After presenting questions, instruct the user to reply with their answers so you can grade them. Provide an answer key at the end only if explicitly asked, otherwise wait to grade first.`,
+    plan: `Mode: Study Plan
+Create a structured plan with:
+- Goals and target outcomes
+- Diagnostic/assumptions
+- Weekly schedule (by week)
+- Daily tasks (bullet list)
+- Resources (links or resource types)
+- Tracking and review checkpoints
+Ask for constraints if missing (deadline, hours/day, level). Keep it realistic and time-bound.`
+  };
+  return guides[mode] || guides.chat;
+}
+
 function getSystemPrompt(subject, mode) {
   const basePrompt = "You are an expert AI tutor designed to help students learn effectively. Be encouraging, patient, and educational.";
   
@@ -223,14 +250,9 @@ function getSystemPrompt(subject, mode) {
     general: "Be a versatile tutor covering multiple subjects with enthusiasm and clarity."
   };
 
-  const modePrompts = {
-    chat: "Answer questions conversationally and thoroughly.",
-    explain: "Provide detailed explanations with examples and analogies to ensure understanding.",
-    quiz: "Generate quiz questions and provide immediate feedback. Be encouraging whether answers are right or wrong.",
-    plan: "Create structured study plans with clear goals, timelines, and actionable steps."
-  };
+  const modeGuides = getModeGuidelines(mode);
 
-  return `${basePrompt}\n\n${subjectPrompts[subject] || subjectPrompts.general}\n\n${modePrompts[mode] || modePrompts.chat}`;
+  return `${basePrompt}\n\n${subjectPrompts[subject] || subjectPrompts.general}\n\n${modeGuides}`;
 }
 
 function generateFallbackResponse(userMessage, subject, mode) {

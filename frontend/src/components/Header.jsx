@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 
 const Header = () => {
   return (
-    <header className="fixed top-0 left-0 right-0 z-50 px-12 py-6 bg-black/50 backdrop-blur-xl border-b border-white/5 animate-[slideInLeft_0.6s_ease-out]">
+    <header className="fixed top-0 left-0 right-0 z-50 px-12 py-6 bg-black/50 backdrop-blur-xl border-b border-white/10 animate-[slideInLeft_0.6s_ease-out]">
       <div className="max-w-7xl mx-auto flex justify-between items-center">
         {/* Logo */}
         <Link to="/" className="flex items-center gap-3 group cursor-pointer transition-transform duration-300 hover:scale-105">
@@ -26,7 +26,7 @@ const Header = () => {
               className="relative text-gray-400 hover:text-white transition-all duration-300 text-sm font-medium group"
             >
               {item}
-              <span className="absolute -bottom-1 left-0 w-0 h-0.5 bg-gradient-to-r from-purple-500 to-pink-500 group-hover:w-full transition-all duration-300"></span>
+              <span className="absolute -bottom-1 left-0 w-0 h-0.5 bg-gradient-to-r from-gray-300 to-white group-hover:w-full transition-all duration-300"></span>
             </a>
           ))}
         </nav>
@@ -34,7 +34,7 @@ const Header = () => {
         {/* CTA Button */}
         <Link
           to="/study-ai"
-          className="flex items-center gap-2 px-6 py-3 rounded-full bg-gradient-to-r from-purple-600 to-pink-600 hover:from-purple-500 hover:to-pink-500 text-white font-semibold text-sm transition-all duration-300 hover:scale-105 hover:shadow-lg hover:shadow-purple-500/50 group"
+          className="flex items-center gap-2 px-6 py-3 rounded-full bg-gradient-to-r from-gray-200 to-white hover:from-white hover:to-gray-200 text-black font-semibold text-sm transition-all duration-300 hover:scale-105 hover:shadow-lg hover:shadow-white/20 group"
         >
           Study AI
           <svg width="16" height="16" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg" className="transition-transform duration-300 group-hover:translate-x-1">

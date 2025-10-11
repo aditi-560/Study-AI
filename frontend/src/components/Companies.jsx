@@ -35,7 +35,7 @@ const Companies = () => {
       <div className="absolute top-0 left-1/2 -translate-x-1/2 w-full h-px bg-gradient-to-r from-transparent via-white/10 to-transparent"></div>
 
       <div className="max-w-6xl mx-auto">
-        <h2 className="text-center text-3xl md:text-4xl font-bold mb-4 bg-gradient-to-r from-white via-purple-200 to-pink-200 bg-clip-text text-transparent">
+        <h2 className="text-center text-3xl md:text-4xl font-bold mb-4 bg-gradient-to-r from-white via-gray-300 to-white bg-clip-text text-transparent">
           Everything you need to study better
         </h2>
         <p className="text-center text-gray-400 mb-12">Designed for students. Optimized for learning.</p>
@@ -44,8 +44,8 @@ const Companies = () => {
           {features.map((f, i) => (
             <div key={i} className="p-6 rounded-2xl bg-white/5 border border-white/10 hover:bg-white/10 hover:border-white/20 transition-all duration-300">
               <div className="flex items-center gap-3 mb-3">
-                <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-purple-500 to-pink-500 flex items-center justify-center">
-                  <f.Icon className="text-white text-xl" />
+                <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-gray-300 to-white flex items-center justify-center">
+                  <f.Icon className="text-black text-xl" />
                 </div>
                 <h3 className="text-white font-semibold">{f.title}</h3>
               </div>
