@@ -4,6 +4,9 @@ require('dotenv').config();
 
 const app = express();
 const PORT = process.env.PORT || 3000;
+const JWT_SECRET = process.env.JWT_SECRET || 'dev-secret-change-me';
+const ENC_SECRET = process.env.ENC_SECRET || 'change-me-any-length';
+const MONGO_URI = process.env.MONGO_URI || '';
 
 
 app.use(cors());
@@ -15,6 +18,72 @@ let apiKey = process.env.GEMINI_API_KEY || '';
 
 const { embedTextsGemini, cosineSimilarity } = require('./utils/embeddings');
 const { loadIndex, saveIndex } = require('./utils/store');
+const crypto = require('node:crypto');
+const bcrypt = require('bcryptjs');
+const jwt = require('jsonwebtoken');
+
+// User store (MongoDB if available, else in-memory)
+let UserModel = null;
+const userStore = new Map(); // fallback
+
+async function tryConnectMongo() {
+  if (!MONGO_URI) return false;
+  try {
+    const mongoose = require('mongoose');
+    await mongoose.connect(MONGO_URI, { dbName: 'study_ai' });
+    const userSchema = new mongoose.Schema({
+      email: { type: String, unique: true },
+      passwordHash: String,
+      encKey: String,
+      encIv: String,
+    }, { timestamps: true });
+    UserModel = mongoose.models.User || mongoose.model('User', userSchema);
+    console.log('✅ MongoDB connected');
+    return true;
+  } catch (e) {
+    console.log('⚠️ MongoDB not connected:', e.message);
+    return false;
+  }
+}
+tryConnectMongo();
+
+// Derive a 32-byte key from ENC_SECRET (handles any length input)
+const ENC_KEY = crypto.createHash('sha256').update(ENC_SECRET, 'utf8').digest();
+
+function encrypt(text) {
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', ENC_KEY, iv);
+  const encrypted = Buffer.concat([cipher.update(text, 'utf8'), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return {
+    data: Buffer.concat([encrypted, tag]).toString('base64'),
+    iv: iv.toString('base64')
+  };
+}
+
+function decrypt(payload) {
+  const { data, iv } = payload;
+  const raw = Buffer.from(data, 'base64');
+  const tag = raw.slice(raw.length - 16);
+  const enc = raw.slice(0, raw.length - 16);
+  const decipher = crypto.createDecipheriv('aes-256-gcm', ENC_KEY, Buffer.from(iv, 'base64'));
+  decipher.setAuthTag(tag);
+  const decrypted = Buffer.concat([decipher.update(enc), decipher.final()]);
+  return decrypted.toString('utf8');
+}
+
+function authMiddleware(req, res, next) {
+  const hdr = req.headers.authorization || '';
+  const token = hdr.startsWith('Bearer ') ? hdr.slice(7) : null;
+  if (!token) return res.status(401).json({ success:false, error:'Unauthorized' });
+  try {
+    const payload = jwt.verify(token, JWT_SECRET);
+    req.userId = payload.sub;
+    next();
+  } catch (e) {
+    return res.status(401).json({ success:false, error:'Invalid token' });
+  }
+}
 
 function chunkText(text, size = 1000, overlap = 200) {
   const chunks = [];
@@ -29,12 +98,22 @@ app.post('/api/study-ai', async (req, res) => {
   try {
     const { messages, subject, mode } = req.body;
 
-    if (!apiKey) {
-      // Fallback response when no API key is configured
-      return res.json({
-        success: true,
-        response: generateFallbackResponse(messages[messages.length - 1].content, subject, mode)
-      });
+    // Prefer user-provided key when authenticated
+    let effectiveKey = apiKey;
+    const hdr = req.headers.authorization || '';
+    const token = hdr.startsWith('Bearer ') ? hdr.slice(7) : null;
+    if (token) {
+      try {
+        const payload = jwt.verify(token, JWT_SECRET);
+        for (const [, user] of userStore) {
+          if (user.id === payload.sub && user.encKey && user.encIv) {
+            effectiveKey = decrypt({ data: user.encKey, iv: user.encIv });
+          }
+        }
+      } catch {}
+    }
+    if (!effectiveKey) {
+      return res.json({ success:true, response: generateFallbackResponse(messages[messages.length - 1].content, subject, mode) });
     }
 
     
@@ -61,7 +140,7 @@ app.post('/api/study-ai', async (req, res) => {
     });
 
     
-    const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${apiKey}`, {
+    const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${effectiveKey}`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -120,6 +199,94 @@ app.get('/api/health', (req, res) => {
   });
 });
 
+// Auth routes
+app.post('/api/auth/register', async (req, res) => {
+  try {
+    const { email, password } = req.body;
+    if (!email || !password) return res.status(400).json({ success:false, error:'Email and password required' });
+    const hash = await bcrypt.hash(password, 10);
+    let userId;
+    if (UserModel) {
+      const existing = await UserModel.findOne({ email }).lean();
+      if (existing) return res.status(409).json({ success:false, error:'User exists' });
+      const created = await UserModel.create({ email, passwordHash: hash });
+      userId = created._id.toString();
+    } else {
+      if (userStore.has(email)) return res.status(409).json({ success:false, error:'User exists' });
+      const user = { id: crypto.randomUUID(), email, passwordHash: hash };
+      userStore.set(email, user);
+      userId = user.id;
+    }
+    const token = jwt.sign({ sub: userId, email }, JWT_SECRET, { expiresIn: '7d' });
+    return res.json({ success:true, token });
+  } catch (e) {
+    return res.status(500).json({ success:false, error:e.message });
+  }
+});
+
+app.post('/api/auth/login', async (req, res) => {
+  try {
+    const { email, password } = req.body;
+    let user;
+    if (UserModel) {
+      user = await UserModel.findOne({ email });
+      if (!user) return res.status(401).json({ success:false, error:'Invalid credentials' });
+      const ok = await bcrypt.compare(password, user.passwordHash);
+      if (!ok) return res.status(401).json({ success:false, error:'Invalid credentials' });
+      const token = jwt.sign({ sub: user._id.toString(), email }, JWT_SECRET, { expiresIn: '7d' });
+      return res.json({ success:true, token });
+    } else {
+      user = userStore.get(email);
+      if (!user) return res.status(401).json({ success:false, error:'Invalid credentials' });
+      const ok = await bcrypt.compare(password, user.passwordHash);
+      if (!ok) return res.status(401).json({ success:false, error:'Invalid credentials' });
+      const token = jwt.sign({ sub: user.id, email }, JWT_SECRET, { expiresIn: '7d' });
+      return res.json({ success:true, token });
+    }
+  } catch (e) {
+    return res.status(500).json({ success:false, error:e.message });
+  }
+});
+
+// Save/get per-user Gemini API key (encrypted)
+app.post('/api/user/key', authMiddleware, async (req, res) => {
+  const { apiKey: userKey } = req.body;
+  if (!userKey) return res.status(400).json({ success:false, error:'apiKey required' });
+  const enc = encrypt(userKey);
+  if (UserModel) {
+    await UserModel.updateOne({ _id: req.userId }, { encKey: enc.data, encIv: enc.iv });
+    return res.json({ success:true });
+  } else {
+    for (const [, user] of userStore) {
+      if (user.id === req.userId) {
+        user.encKey = enc.data;
+        user.encIv = enc.iv;
+        return res.json({ success:true });
+      }
+    }
+    return res.status(404).json({ success:false, error:'User not found' });
+  }
+});
+
+app.get('/api/user/key', authMiddleware, async (req, res) => {
+  if (UserModel) {
+    const u = await UserModel.findById(req.userId).lean();
+    if (!u) return res.status(404).json({ success:false, error:'User not found' });
+    if (!u.encKey || !u.encIv) return res.json({ success:true, apiKey:null });
+    const apiKeyPlain = decrypt({ data: u.encKey, iv: u.encIv });
+    return res.json({ success:true, apiKey: apiKeyPlain });
+  } else {
+    for (const [, user] of userStore) {
+      if (user.id === req.userId) {
+        if (!user.encKey || !user.encIv) return res.json({ success:true, apiKey:null });
+        const apiKeyPlain = decrypt({ data: user.encKey, iv: user.encIv });
+        return res.json({ success:true, apiKey: apiKeyPlain });
+      }
+    }
+    return res.status(404).json({ success:false, error:'User not found' });
+  }
+});
+
 // RAG: index notes/documents
 app.post('/api/rag/index', async (req, res) => {
   try {
@@ -165,8 +332,22 @@ app.post('/api/study-ai-rag', async (req, res) => {
     const { query, subject, mode, topK = 5 } = req.body;
     if (!query) return res.status(400).json({ success: false, error: 'query required' });
 
-    if (!apiKey) {
-      return res.json({ success: true, response: 'No API key configured. Add GEMINI_API_KEY to use RAG.' });
+    // Compute effective key: prefer user key from JWT
+    let effectiveKey = apiKey;
+    const hdr = req.headers.authorization || '';
+    const token = hdr.startsWith('Bearer ') ? hdr.slice(7) : null;
+    if (token) {
+      try {
+        const payload = jwt.verify(token, JWT_SECRET);
+        for (const [, user] of userStore) {
+          if (user.id === payload.sub && user.encKey && user.encIv) {
+            effectiveKey = decrypt({ data: user.encKey, iv: user.encIv });
+          }
+        }
+      } catch {}
+    }
+    if (!effectiveKey) {
+      return res.json({ success: true, response: 'No API key configured. Add your key in dashboard to use RAG.' });
     }
 
     const index = loadIndex();
@@ -174,7 +355,7 @@ app.post('/api/study-ai-rag', async (req, res) => {
       return res.json({ success: true, response: 'No notes indexed yet. Use the Add notes action to upload your material.' });
     }
 
-    const [qVec] = await embedTextsGemini(apiKey, [query]);
+    const [qVec] = await embedTextsGemini(effectiveKey, [query]);
     const ranked = index.chunks
       .map(c => ({ c, s: cosineSimilarity(qVec, c.vector) }))
       .sort((a, b) => b.s - a.s)
@@ -194,7 +375,7 @@ If the answer is not in the context, say you don't know. Cite chunk numbers like
       { role: 'user', parts: [{ text: `Context:\n${context}\n\nQuestion:\n${query}` }] }
     ];
 
-    const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${apiKey}`, {
+    const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${effectiveKey}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ contents, generationConfig: { temperature: 0.5, maxOutputTokens: 800 } })

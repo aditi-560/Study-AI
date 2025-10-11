@@ -1,4 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
+import { animate } from 'animejs';
+import { getToken, fetchWithAuth } from '../utils/auth';
 import {
   HiOutlineBookOpen,
   HiOutlineBeaker,
@@ -128,6 +130,24 @@ const StudyAI = () => {
     scrollToBottom();
   }, [messages]);
 
+  // Background grayscale orb animation with anime.js
+  useEffect(() => {
+    const orbs = document.querySelectorAll('.bg-orb');
+    if (!orbs.length) return;
+    const animations = Array.from(orbs).map((el, i) => (
+      animate(el, {
+        translateX: [0, i % 2 === 0 ? 20 : -20],
+        translateY: [0, i % 2 === 0 ? -20 : 20],
+        opacity: [0.3, 0.6],
+        duration: 8000 + i * 500,
+        direction: 'alternate',
+        easing: 'easeInOutSine',
+        loop: true,
+      })
+    ));
+    return () => animations.forEach(a => a?.pause?.());
+  }, []);
+
   const handleSend = async () => {
     if (!input.trim()) return;
 
@@ -200,11 +220,11 @@ const StudyAI = () => {
 
   return (
     <div className="flex h-screen bg-black text-white overflow-hidden">
-      {/* Animated Background */}
+      {/* Animated Background (grayscale) */}
       <div className="fixed inset-0 pointer-events-none">
-        <div className="absolute top-20 left-10 w-96 h-96 bg-purple-500/20 rounded-full blur-3xl animate-[float_20s_ease-in-out_infinite]"></div>
-        <div className="absolute bottom-20 right-10 w-[32rem] h-[32rem] bg-blue-500/20 rounded-full blur-3xl animate-[float_25s_ease-in-out_infinite_reverse]"></div>
-        <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[28rem] h-[28rem] bg-pink-500/10 rounded-full blur-3xl animate-[pulse-glow_15s_ease-in-out_infinite]"></div>
+        <div className="bg-orb absolute top-20 left-10 w-96 h-96 bg-white/10 rounded-full blur-3xl"></div>
+        <div className="bg-orb absolute bottom-20 right-10 w-[32rem] h-[32rem] bg-white/10 rounded-full blur-3xl"></div>
+        <div className="bg-orb absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[28rem] h-[28rem] bg-white/5 rounded-full blur-3xl"></div>
       </div>
 
       {/* Sidebar */}
@@ -440,6 +460,12 @@ const StudyAI = () => {
                 <span className="opacity-70">{currentSubject?.name}</span>
                 <span className="opacity-40">•</span>
                 <span className="opacity-70">{currentMode?.name}</span>
+                {getToken() && (
+                  <>
+                    <span className="opacity-40">•</span>
+                    <span className="opacity-70">Using personal key</span>
+                  </>
+                )}
               </div>
               <button
                 onClick={handleSend}
