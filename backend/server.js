@@ -12,6 +12,18 @@ app.use(express.json());
 // Store for API key (in production, use environment variable)
 let apiKey = process.env.GEMINI_API_KEY || '';
 
+// RAG utils
+const { embedTextsGemini, cosineSimilarity } = require('./utils/embeddings');
+const { loadIndex, saveIndex } = require('./utils/store');
+
+function chunkText(text, size = 1000, overlap = 200) {
+  const chunks = [];
+  for (let i = 0; i < text.length; i += (size - overlap)) {
+    chunks.push(text.slice(i, i + size));
+  }
+  return chunks;
+}
+
 // AI Study Assistant endpoint
 app.post('/api/study-ai', async (req, res) => {
   try {
@@ -107,6 +119,95 @@ app.get('/api/health', (req, res) => {
     message: 'Server is running',
     hasApiKey: !!apiKey
   });
+});
+
+// RAG: index notes/documents
+app.post('/api/rag/index', async (req, res) => {
+  try {
+    const { documents } = req.body; // [{id, title, text, source}]
+    if (!Array.isArray(documents) || documents.length === 0) {
+      return res.status(400).json({ success: false, error: 'documents required' });
+    }
+
+    if (!apiKey) {
+      return res.status(400).json({ success: false, error: 'GEMINI_API_KEY not configured' });
+    }
+
+    const index = loadIndex();
+    const newChunks = [];
+    for (const d of documents) {
+      const parts = chunkText(d.text || '');
+      parts.forEach((p, i) => newChunks.push({
+        id: `${d.id || Date.now()}#${i}`,
+        text: p,
+        meta: { title: d.title || 'Note', source: d.source || 'user' }
+      }));
+    }
+
+    const vectors = await embedTextsGemini(apiKey, newChunks.map(c => c.text));
+    newChunks.forEach((c, i) => c.vector = vectors[i]);
+
+    // upsert by id
+    const map = new Map(index.chunks.map(c => [c.id, c]));
+    newChunks.forEach(c => map.set(c.id, c));
+    index.chunks = Array.from(map.values());
+    saveIndex(index);
+
+    return res.json({ success: true, added: newChunks.length });
+  } catch (e) {
+    console.error(e);
+    return res.status(500).json({ success: false, error: e.message });
+  }
+});
+
+// RAG: answer with retrieval-augmented context
+app.post('/api/study-ai-rag', async (req, res) => {
+  try {
+    const { query, subject, mode, topK = 5 } = req.body;
+    if (!query) return res.status(400).json({ success: false, error: 'query required' });
+
+    if (!apiKey) {
+      return res.json({ success: true, response: 'No API key configured. Add GEMINI_API_KEY to use RAG.' });
+    }
+
+    const index = loadIndex();
+    if (!index.chunks.length) {
+      return res.json({ success: true, response: 'No notes indexed yet. Use the Add notes action to upload your material.' });
+    }
+
+    const [qVec] = await embedTextsGemini(apiKey, [query]);
+    const ranked = index.chunks
+      .map(c => ({ c, s: cosineSimilarity(qVec, c.vector) }))
+      .sort((a, b) => b.s - a.s)
+      .slice(0, Math.max(1, Math.min(topK, 10)));
+
+    const context = ranked
+      .map(({ c }, i) => `#${i + 1} (${c.meta?.title || 'Note'}):\n${c.text}`)
+      .join('\n\n');
+
+    const system = `You are a helpful study tutor. Use ONLY the provided context to answer.
+If the answer is not in the context, say you don't know. Cite chunk numbers like [#3]. Subject: ${subject}. Mode: ${mode}.`;
+
+    const contents = [
+      { role: 'user', parts: [{ text: system }] },
+      { role: 'model', parts: [{ text: 'OK' }] },
+      { role: 'user', parts: [{ text: `Context:\n${context}\n\nQuestion:\n${query}` }] }
+    ];
+
+    const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${apiKey}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ contents, generationConfig: { temperature: 0.5, maxOutputTokens: 800 } })
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error?.message || 'Gemini error');
+
+    const text = data.candidates?.[0]?.content?.parts?.[0]?.text || 'No answer.';
+    return res.json({ success: true, response: text, sources: ranked.map(r => r.c.meta) });
+  } catch (e) {
+    console.error(e);
+    return res.status(500).json({ success: false, error: e.message });
+  }
 });
 
 function getSystemPrompt(subject, mode) {

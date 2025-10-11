@@ -28,6 +28,10 @@ const StudyAI = () => {
   const [isLoading, setIsLoading] = useState(false);
   const [selectedSubject, setSelectedSubject] = useState('general');
   const [studyMode, setStudyMode] = useState('chat');
+  const [useRag, setUseRag] = useState(false);
+  const [showAddNotes, setShowAddNotes] = useState(false);
+  const [notesTitle, setNotesTitle] = useState('');
+  const [notesText, setNotesText] = useState('');
   const messagesEndRef = useRef(null);
 
   const subjects = [
@@ -97,6 +101,29 @@ const StudyAI = () => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   };
 
+  const handleIndexNotes = async () => {
+    if (!notesText.trim()) return;
+    try {
+      const response = await fetch('http://localhost:3000/api/rag/index', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          documents: [
+            { id: Date.now().toString(), title: notesTitle || 'Notes', text: notesText, source: 'user' }
+          ]
+        })
+      });
+      const data = await response.json();
+      if (!data.success) throw new Error(data.error || 'Indexing failed');
+      setShowAddNotes(false);
+      setNotesTitle('');
+      setNotesText('');
+      setMessages(prev => [...prev, { role: 'assistant', content: `Indexed ${data.added} chunks from your notes.`, timestamp: new Date() }]);
+    } catch (e) {
+      setMessages(prev => [...prev, { role: 'assistant', content: `Indexing error: ${e.message}`, timestamp: new Date(), isError: true }]);
+    }
+  };
+
   useEffect(() => {
     scrollToBottom();
   }, [messages]);
@@ -117,16 +144,17 @@ const StudyAI = () => {
     setIsLoading(true);
 
     try {
-      const response = await fetch('http://localhost:3000/api/study-ai', {
+      const endpoint = useRag ? 'http://localhost:3000/api/study-ai-rag' : 'http://localhost:3000/api/study-ai';
+      const body = useRag
+        ? { query: input, subject: selectedSubject, mode: studyMode }
+        : { messages: [...messages, userMessage], subject: selectedSubject, mode: studyMode };
+
+      const response = await fetch(endpoint, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({
-          messages: [...messages, userMessage],
-          subject: selectedSubject,
-          mode: studyMode
-        }),
+        body: JSON.stringify(body),
       });
 
       const data = await response.json();
@@ -283,11 +311,19 @@ const StudyAI = () => {
                 </span>
               </div>
             </div>
-            
-            {/* Status Indicator */}
-            <div className="flex items-center gap-2 px-4 py-2 rounded-full bg-green-500/20 border border-green-500/30">
-              <div className="w-2 h-2 rounded-full bg-green-500 animate-pulse"></div>
-              <span className="text-xs font-semibold text-green-300">Online</span>
+            {/* RAG controls + Status */}
+            <div className="flex items-center gap-3">
+              <label className="flex items-center gap-2 text-xs text-gray-300">
+                <input type="checkbox" checked={useRag} onChange={(e) => setUseRag(e.target.checked)} className="accent-purple-500" />
+                Use my notes
+              </label>
+              <button onClick={() => setShowAddNotes(true)} className="px-3 py-2 rounded-lg text-xs bg-white/10 border border-white/20 hover:bg-white/20 transition-all">
+                Add notes
+              </button>
+              <div className="flex items-center gap-2 px-3 py-2 rounded-full bg-green-500/20 border border-green-500/30">
+                <div className="w-2 h-2 rounded-full bg-green-500 animate-pulse"></div>
+                <span className="text-[11px] font-semibold text-green-300">Online</span>
+              </div>
             </div>
           </div>
         </header>
@@ -423,6 +459,32 @@ const StudyAI = () => {
             </p>
           </div>
         </div>
+      {showAddNotes && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60">
+          <div className="w-full max-w-2xl rounded-2xl bg-black/90 border border-white/15 p-6">
+            <h3 className="text-lg font-semibold text-white mb-4">Add notes to your knowledge base</h3>
+            <div className="grid gap-3">
+              <input
+                value={notesTitle}
+                onChange={(e) => setNotesTitle(e.target.value)}
+                placeholder="Title (optional)"
+                className="px-3 py-2 rounded-lg bg-white/10 border border-white/20 text-sm text-white placeholder-gray-400 outline-none"
+              />
+              <textarea
+                value={notesText}
+                onChange={(e) => setNotesText(e.target.value)}
+                placeholder="Paste your notes or study material here..."
+                rows="10"
+                className="px-3 py-2 rounded-lg bg-white/10 border border-white/20 text-sm text-white placeholder-gray-400 outline-none resize-y"
+              />
+            </div>
+            <div className="mt-4 flex justify-end gap-2">
+              <button onClick={() => setShowAddNotes(false)} className="px-4 py-2 rounded-lg bg-white/10 border border-white/20 text-sm hover:bg-white/20">Cancel</button>
+              <button onClick={handleIndexNotes} className="px-4 py-2 rounded-lg bg-gradient-to-r from-purple-600 to-pink-600 text-sm font-semibold hover:from-purple-500 hover:to-pink-500">Index notes</button>
+            </div>
+          </div>
+        </div>
+      )}
       </main>
     </div>
   );

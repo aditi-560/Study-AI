@@ -206,5 +206,5 @@ For questions or issues, please open an issue on GitHub or contact the developme
 
 ---
 
-Built with ❤️ for students, by students.
+Built with ❤️ for students, by student.
 
