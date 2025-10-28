@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { animate } from 'animejs';
 import { getToken, fetchWithAuth } from '../utils/auth';
+import { API_BASE } from '../utils/auth';
 import {
   HiOutlineBookOpen,
   HiOutlineBeaker,
@@ -106,7 +107,7 @@ const StudyAI = () => {
   const handleIndexNotes = async () => {
     if (!notesText.trim()) return;
     try {
-      const response = await fetch('http://localhost:3000/api/rag/index', {
+      const response = await fetch(`${API_BASE}/api/rag/index`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -164,7 +165,7 @@ const StudyAI = () => {
     setIsLoading(true);
 
     try {
-      const endpoint = useRag ? 'http://localhost:3000/api/study-ai-rag' : 'http://localhost:3000/api/study-ai';
+      const endpoint = useRag ? `${API_BASE}/api/study-ai-rag` : `${API_BASE}/api/study-ai`;
       const body = useRag
         ? { query: input, subject: selectedSubject, mode: studyMode }
         : { messages: [...messages, userMessage], subject: selectedSubject, mode: studyMode };
