@@ -9,7 +9,30 @@ const ENC_SECRET = process.env.ENC_SECRET || 'change-me-any-length';
 const MONGO_URI = process.env.MONGO_URI || '';
 
 
-app.use(cors());
+// CORS (allow production and local dev origins)
+const defaultOrigins = [
+  'http://localhost:5173',
+  'http://127.0.0.1:5173',
+  'http://localhost:3000',
+  'https://study-ai-vert.vercel.app',
+  'https://study-ai-4dci.onrender.com',
+];
+const allowedOrigins = (process.env.CORS_ORIGINS || '')
+  .split(',')
+  .map(s => s.trim())
+  .filter(Boolean);
+const corsOrigins = allowedOrigins.length ? allowedOrigins : defaultOrigins;
+const corsOptions = {
+  origin: function (origin, callback) {
+    if (!origin) return callback(null, true);
+    if (corsOrigins.includes(origin)) return callback(null, true);
+    return callback(new Error('Not allowed by CORS'));
+  },
+  methods: ['GET','HEAD','PUT','PATCH','POST','DELETE','OPTIONS'],
+  allowedHeaders: ['Content-Type','Authorization'],
+};
+app.use(cors(corsOptions));
+app.options('*', cors(corsOptions));
 app.use(express.json());
 
 
